@@ -1,6 +1,8 @@
 # Aether — gitignore
 # Secrets
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 *.pem
