@@ -116,6 +116,19 @@ No data lives in two places. Caches are ephemeral and rebuildable.
 - `infra/<short-slug>` for infra
 - No long-lived branches. Anything older than 5 days gets rebased or merged.
 
+### 4.5 Push on task completion (mandatory)
+When a task or logical unit of work is complete, Claude Code **commits and pushes** — work
+is not "done" until it's on GitHub.
+- After finishing a task: `git add -A` the related files, commit with a Conventional Commit
+  message (§4.3), then `git push`.
+- One conceptual change per commit (§4.2). Group a task's files into one commit, not twenty.
+- Never commit secrets: `.env` and the patterns in `.gitignore` stay untracked. If `git status`
+  shows a secret file, stop and fix `.gitignore` before committing.
+- If `git push` fails for auth/remote reasons, say so explicitly and stop — do not mark the task
+  done. Do not store or hard-code a token to work around it.
+- The push target is the configured `origin` on the current working branch (`phase-0` until it
+  merges to `main`). One-time remote setup is the operator's responsibility (`git remote add origin …`).
+
 ---
 
 ## 5. Engineering Principles
