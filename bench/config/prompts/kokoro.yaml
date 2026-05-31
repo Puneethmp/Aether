@@ -1,0 +1,29 @@
+# TTS test scripts. Mix of short narration lines + a long-form passage to probe
+# stability/drift on long inputs (the thing that breaks weaker TTS).
+
+scripts:
+  - id: short_01
+    long_form: false
+    text: "Here's something almost nobody knows about the ocean. Ninety-five percent of it has never been explored by humans."
+  - id: short_02
+    long_form: false
+    text: "Stop scrolling. In the next fifteen seconds you'll learn a trick that took me three years to figure out."
+  - id: short_03
+    long_form: false
+    text: "This tiny habit changed everything. It costs nothing, takes two minutes, and most people never try it."
+  - id: numbers_01
+    long_form: false
+    text: "In 2026, over 4.2 billion people use short-form video daily, watching an average of 48 minutes each."
+  - id: long_01
+    long_form: true
+    text: >
+      Imagine standing at the edge of the Grand Canyon for the very first time.
+      The sheer scale is almost impossible to process. These rock layers you're
+      looking at took nearly two billion years to form, each band a chapter in
+      the planet's history. The Colorado River, which carved this entire
+      landscape, looks like a thin silver thread from up here, yet it moved
+      enough stone to bury a city. What's remarkable is that the canyon is still
+      changing, a little more every single year, far too slowly for any of us to
+      see, but relentlessly, grain by grain, over a timescale that dwarfs all of
+      human history. Standing here, you're not just looking at a view. You're
+      looking at deep time itself.

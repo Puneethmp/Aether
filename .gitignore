@@ -1,0 +1,62 @@
+# Aether — gitignore
+# Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+secrets/
+infra/docker/.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node / TS
+node_modules/
+.next/
+.turbo/
+.pnpm-store/
+*.tsbuildinfo
+coverage/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Aether-specific untracked data
+data/raw/
+data/processed/
+models/cache/
+backups/
+*.log
+logs/
+
+# Local-only ops scratch
+.scratch/
+.aider*
+
+# Claude Code local settings (machine-local permissions/overrides)
+.claude/settings.local.json

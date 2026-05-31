@@ -1,0 +1,31 @@
+# Aether GPU validation harness — run configuration.
+# Edit this on the rented GPU box. Everything reproducible lives here, not in code.
+
+results_root: results          # artifacts + metrics + report land here (gitignored)
+log_level: INFO
+seed: 42                        # base seed; per-prompt seeds derive from this
+
+comfyui:
+  url: http://127.0.0.1:8188    # your ComfyUI server (RunPod pod or local)
+  poll_timeout_s: 900           # max wait for one generation
+  poll_interval_s: 1.0
+  # Command the harness runs to restart ComfyUI during the reliability test.
+  # Examples: "docker restart comfyui"  |  "systemctl restart comfyui"  |  "pkill -f main.py"
+  restart_cmd: ""
+
+gpu:
+  tier: h100_80gb               # which row of rates below to bill against
+  # RunPod serverless Flex $/hr — verified 2026-05-31; RE-VERIFY before trusting cost.
+  rates_usd_per_hr:
+    l4_24gb: 0.69
+    rtx4090_24gb: 1.10
+    a40_48gb: 1.22
+    l40s_48gb: 1.90
+    a100_80gb: 2.72
+    h100_80gb: 4.18
+    h200_141gb: 5.58
+
+# Notes consumed by the report header only.
+meta:
+  operator: puneeth
+  purpose: "Replace community benchmarks with measured data before building generation."

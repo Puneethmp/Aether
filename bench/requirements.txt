@@ -1,0 +1,15 @@
+# Core harness (needed for --dry-run too)
+pyyaml>=6.0
+numpy>=1.26
+opencv-python-headless>=4.9
+soundfile>=0.12
+psutil>=5.9
+httpx>=0.27
+
+# GPU telemetry (no-op if absent / non-NVIDIA)
+nvidia-ml-py>=12.535   # provides `pynvml`
+
+# Optional TTS engines — install on the box if benchmarking real audio:
+#   pip install kokoro            # Kokoro (primary)
+#   pip install melotts           # MeloTTS (emergency / Indian-English)
+# ElevenLabs (reference) uses the REST API via httpx + ELEVENLABS_API_KEY env var.

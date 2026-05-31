@@ -1,0 +1,48 @@
+# Wan 2.2 test set. Categories span the brief AND probe the open-model failure
+# zones (text/faces/hands) so the benchmark surfaces where Wan breaks, not just
+# where it shines. Keep prompts faceless/slow-motion-friendly per the strategy.
+
+categories:
+  - name: educational
+    prompts:
+      - "Clean 3D animation of the water cycle, evaporation rising from a blue ocean into clouds, soft daylight, vertical, slow camera push-in"
+      - "Cross-section diagram of a volcano slowly erupting, glowing magma chamber, educational infographic style, no text, vertical"
+      - "Animated solar system, planets orbiting the sun, dark space background, smooth slow motion, vertical 9:16"
+
+  - name: historical
+    prompts:
+      - "Ancient Roman forum at golden hour, marble columns, dust in sunbeams, slow cinematic dolly, no people, vertical"
+      - "Medieval castle on a misty hill at dawn, banners gently moving, painterly, slow aerial drift, vertical"
+      - "Egyptian pyramids under a starry night sky, slow timelapse of stars, warm torchlight glow, vertical"
+
+  - name: finance
+    prompts:
+      - "Abstract glowing stock-market candlestick chart rising, blue and green neon, dark background, smooth motion, vertical, no readable text"
+      - "Golden coins slowly stacking and cascading in soft light, shallow depth of field, satisfying loop, vertical"
+      - "Futuristic holographic city skyline with flowing data streams, calm blue palette, slow pan, vertical"
+
+  - name: storytelling
+    prompts:
+      - "A tiny paper boat drifting down a rain-soaked gutter at night, reflections of streetlights, melancholic, slow tracking, vertical"
+      - "A lone lantern floating up into a starlit sky over a calm lake, warm glow, dreamy slow motion, vertical"
+      - "An open book on a windowsill, pages turning by themselves in a gentle breeze, soft morning light, vertical"
+
+  - name: motivational
+    prompts:
+      - "A single mountain peak emerging above a sea of clouds at sunrise, epic golden light, slow reveal, vertical"
+      - "A seedling sprouting and growing in fast-forward, dewdrops, soft backlight, hopeful, vertical"
+      - "Ocean waves crashing on rocks in slow motion, powerful spray, dramatic cool light, vertical"
+
+  - name: news_style
+    prompts:
+      - "Abstract rotating globe with glowing connection lines between cities, clean broadcast look, blue tones, vertical, no text"
+      - "Slow flythrough of a modern newsroom set with ambient screen glow, no people, cinematic, vertical"
+      - "Stylized world map with pulsing location markers, calm motion graphics, vertical 9:16"
+
+  # Stress category: should EXPOSE the open-model weak spots. Expect low scores —
+  # that is a valid, useful measurement, not a harness bug.
+  - name: stress_failzone
+    prompts:
+      - "A close-up of a person's face talking directly to camera with clear lip-sync, vertical"
+      - "Two hands typing rapidly on a keyboard, fingers clearly visible, vertical"
+      - "Bold on-screen headline text reading BREAKING NEWS over fast motion, vertical"

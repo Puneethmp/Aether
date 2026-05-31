@@ -1,0 +1,33 @@
+# Pass/fail rules → GO / CONDITIONAL GO / NO-GO.
+# A failed `critical` rule = NO-GO. A failed `warn` rule (or an unmeasured/None
+# metric) = CONDITIONAL GO. All pass = GO.
+# Thresholds are derived from the validation report's targets; tune to taste.
+# metric = dotted path into the component summary (see harness/aggregate.py).
+
+wan22:
+  - {metric: success_rate,        op: ">=", value: 0.80, severity: critical, desc: "generations complete"}
+  - {metric: auto_pass_rate,      op: ">=", value: 0.60, severity: critical, desc: "pass automated quality gate"}
+  - {metric: runtime_s_p90,       op: "<=", value: 600,  severity: warn,     desc: "p90 under 10 min/clip"}
+  - {metric: cost_usd_mean,       op: "<=", value: 0.50, severity: warn,     desc: "≤ $0.50 per clip GPU"}
+  - {metric: human_score_mean,    op: ">=", value: 3.5,  severity: critical, desc: "operator quality bar (review required)"}
+
+ltx:
+  - {metric: success_rate,        op: ">=", value: 0.80, severity: critical, desc: "generations complete"}
+  - {metric: auto_pass_rate,      op: ">=", value: 0.55, severity: critical, desc: "pass automated quality gate (LTX noisier)"}
+  - {metric: runtime_s_p90,       op: "<=", value: 120,  severity: warn,     desc: "p90 under 2 min/clip (speed is LTX's job)"}
+  - {metric: cost_usd_mean,       op: "<=", value: 0.20, severity: warn,     desc: "≤ $0.20 per clip GPU"}
+  - {metric: human_score_mean,    op: ">=", value: 3.0,  severity: critical, desc: "acceptable for draft/T2V"}
+
+kokoro:
+  - {metric: success_rate,        op: ">=", value: 0.95, severity: critical, desc: "near-zero failures"}
+  - {metric: rtf_mean,            op: "<=", value: 1.0,  severity: critical, desc: "real-time or faster"}
+  - {metric: auto_pass_rate,      op: ">=", value: 0.90, severity: warn,     desc: "clean audio (no clip/dropout)"}
+  - {metric: long_form_stable,    op: "==", value: true, severity: warn,     desc: "stable on long scripts"}
+  - {metric: human_score_mean,    op: ">=", value: 3.5,  severity: critical, desc: "listenable narration (review required)"}
+
+comfyui:
+  - {metric: failure_rate,        op: "<=", value: 0.05, severity: critical, desc: "≤5% job failures unattended"}
+  - {metric: mtbf_jobs,           op: ">=", value: 50,   severity: warn,     desc: "≥50 jobs between failures"}
+  - {metric: vram_leak_mb_per_job, op: "<=", value: 30,  severity: critical, desc: "VRAM leak under 30MB/job"}
+  - {metric: rss_leak_mb_per_job, op: "<=", value: 50,   severity: warn,     desc: "RAM leak under 50MB/job"}
+  - {metric: restart_recovery_s,  op: "<=", value: 120,  severity: warn,     desc: "recovers within 2 min of restart"}

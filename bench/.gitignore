@@ -1,0 +1,7 @@
+results/
+*.mp4
+*.wav
+*.webp
+__pycache__/
+*.pyc
+.venv/

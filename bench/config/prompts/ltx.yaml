@@ -1,0 +1,23 @@
+# LTX 2.3 test set — text-to-video, vertical, graded by prompt complexity.
+# Validates: quality at 1080x1920, runtime for production, and where LTX's
+# speed-vs-quality tradeoff lands. (Use T2V only — LTX I2V is rejected per the
+# validation report's ~90% failure finding.)
+
+categories:
+  - name: simple_motion
+    prompts:
+      - "Soft pink clouds drifting slowly across a pastel sky, vertical 9:16"
+      - "Gentle ocean waves at sunset, slow motion, warm light, vertical"
+      - "Falling autumn leaves in a quiet park, soft focus, slow, vertical"
+
+  - name: medium_complexity
+    prompts:
+      - "Kinetic sand being sliced by a knife in satisfying slow motion, top-down, vertical"
+      - "A miniature diorama train winding through a tiny snowy village, tilt-shift, vertical"
+      - "Glowing jellyfish drifting in deep blue water, bioluminescent, calm, vertical"
+
+  - name: high_complexity
+    prompts:
+      - "A bustling cyberpunk street market at night with neon reflections in puddles, dense detail, slow camera move, vertical"
+      - "Molten glass being blown and shaped, glowing orange, sparks, intricate, vertical"
+      - "A flock of birds forming shifting patterns over a wheat field at dusk, complex motion, vertical"

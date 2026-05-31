@@ -1,0 +1,10 @@
+"""Lantern production-assistant CLI."""
+
+from pathlib import Path
+import sys
+
+_repo_root = Path(__file__).resolve().parents[5]
+if str(_repo_root) not in sys.path:
+    sys.path.insert(0, str(_repo_root))
+
+__all__ = ["app"]

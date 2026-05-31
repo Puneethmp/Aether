@@ -1,0 +1,81 @@
+# =============================================================================
+# Aether — Caddy reverse proxy
+# =============================================================================
+# Auto-HTTPS via Let's Encrypt for each subdomain.
+# Replace AETHER_DOMAIN with your purchased domain (e.g., aether.studio).
+#
+# DNS prerequisites (Day 4 of the Phase 0 playbook):
+#   A    app.<domain>       → Hetzner IP
+#   A    api.<domain>       → Hetzner IP
+#   A    n8n.<domain>       → Hetzner IP
+#   A    grafana.<domain>   → Hetzner IP
+# =============================================================================
+
+{
+    # Email for Let's Encrypt renewal notices
+    email puneethmp106@gmail.com
+
+    # Reasonable defaults
+    servers {
+        protocols h1 h2 h3
+    }
+}
+
+# -----------------------------------------------------------------------------
+# Operator dashboard (Next.js) — Day 6 onward
+# -----------------------------------------------------------------------------
+app.AETHER_DOMAIN {
+    encode zstd gzip
+    # Until the dashboard service ships, this returns 503 — fine for Day 4.
+    reverse_proxy dashboard:3000 {
+        fail_duration 30s
+        max_fails 3
+    }
+    log {
+        output stdout
+        format json
+    }
+}
+
+# -----------------------------------------------------------------------------
+# Orchestrator API (FastAPI) — Day 5 onward
+# -----------------------------------------------------------------------------
+api.AETHER_DOMAIN {
+    encode zstd gzip
+    reverse_proxy orchestrator:8000 {
+        fail_duration 30s
+        max_fails 3
+        health_uri /health
+        health_interval 30s
+    }
+    log {
+        output stdout
+        format json
+    }
+}
+
+# -----------------------------------------------------------------------------
+# n8n
+# -----------------------------------------------------------------------------
+n8n.AETHER_DOMAIN {
+    encode zstd gzip
+    reverse_proxy n8n:5678 {
+        flush_interval -1
+    }
+    log {
+        output stdout
+        format json
+    }
+}
+
+# -----------------------------------------------------------------------------
+# Grafana
+# -----------------------------------------------------------------------------
+grafana.AETHER_DOMAIN {
+    encode zstd gzip
+    reverse_proxy grafana:3000
+    log {
+        output stdout
+        format json
+    }
+}
