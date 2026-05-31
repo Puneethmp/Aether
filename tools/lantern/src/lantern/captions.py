@@ -1,51 +1,50 @@
 from __future__ import annotations
 
-import json
-import shutil
-import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from lantern.models import CaptionSegment, WordTiming
-from lantern.utils import run_command
+from lantern.logger import get_logger, log_event
+from lantern.models import WordTiming
+
+if TYPE_CHECKING:
+    from lantern.backends import Transcriber
+
+logger = get_logger("captions")
+
+# Current spoken word highlighted gold #E8B04B (runbook Phase 4). ASS colours are
+# &HBBGGRR&, so #E8B04B → &H4BB0E8&. Base text is white &H00FFFFFF&.
+GOLD = "&H4BB0E8&"
+WHITE = "&H00FFFFFF&"
+
+MAX_WORDS_PER_BEAT = 3
+BEAT_GAP_S = 0.45
 
 
 class CaptionGenerationError(RuntimeError):
     pass
 
 
-def _group_word_timings(words: list[WordTiming]) -> list[CaptionSegment]:
+def group_words(words: list[WordTiming]) -> list[list[WordTiming]]:
+    """Group words into 1–3-word beats, breaking on a >0.45 s pause."""
     if not words:
         return []
-    segments: list[CaptionSegment] = []
-    current_words = [words[0]]
+    groups: list[list[WordTiming]] = []
+    current: list[WordTiming] = [words[0]]
     for word in words[1:]:
-        last = current_words[-1]
-        if len(current_words) >= 3 or word.start - last.end > 0.45:
-            segments.append(
-                CaptionSegment(
-                    start=current_words[0].start,
-                    end=current_words[-1].end,
-                    text=" ".join(w.word for w in current_words),
-                )
-            )
-            current_words = [word]
+        if len(current) >= MAX_WORDS_PER_BEAT or word.start - current[-1].end > BEAT_GAP_S:
+            groups.append(current)
+            current = [word]
         else:
-            current_words.append(word)
-    segments.append(
-        CaptionSegment(
-            start=current_words[0].start,
-            end=current_words[-1].end,
-            text=" ".join(w.word for w in current_words),
-        )
-    )
-    return segments
+            current.append(word)
+    groups.append(current)
+    return groups
 
 
 def _format_ass_time(seconds: float) -> str:
     hours = int(seconds // 3600)
     minutes = int((seconds % 3600) // 60)
     secs = seconds % 60
-    centis = int((secs - int(secs)) * 100)
+    centis = int(round((secs - int(secs)) * 100))
     return f"{hours:d}:{minutes:02d}:{int(secs):02d}.{centis:02d}"
 
 
@@ -53,109 +52,78 @@ def _format_srt_time(seconds: float) -> str:
     hours = int(seconds // 3600)
     minutes = int((seconds % 3600) // 60)
     secs = int(seconds % 60)
-    millis = int((seconds - int(seconds)) * 1000)
+    millis = int(round((seconds - int(seconds)) * 1000))
     return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
 
-def _render_ass(segments: list[CaptionSegment]) -> str:
+def _beat_text(beat: list[WordTiming], active_index: int) -> str:
+    """Render a beat with the word at ``active_index`` overridden to gold and the
+    rest left at the base (white) colour."""
+    parts: list[str] = []
+    for index, word in enumerate(beat):
+        if index == active_index:
+            parts.append(f"{{\\c{GOLD}}}{word.word}{{\\c{WHITE}}}")
+        else:
+            parts.append(word.word)
+    return " ".join(parts)
+
+
+def render_ass(groups: list[list[WordTiming]]) -> str:
+    """One Dialogue line per *word*, timed to that word's [start, end] so the gold
+    highlight tracks the spoken word across the beat (karaoke-style)."""
     header = [
         "[Script Info]",
         "ScriptType: v4.00+",
         "PlayResX: 1080",
         "PlayResY: 1920",
         "ScaledBorderAndShadow: yes",
-        "[/Script Info]",
+        "",
         "[V4+ Styles]",
-        "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        "Style: Default,Arial,54,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,2,2,50,50,80,1",
+        (
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
+            "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, "
+            "ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
+            "MarginL, MarginR, MarginV, Encoding"
+        ),
+        (
+            "Style: Default,Arial,54,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,"
+            "0,0,0,0,100,100,0,0,1,2,2,2,50,50,80,1"
+        ),
+        "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     lines: list[str] = []
-    for segment in segments:
-        words = segment.text.split()
-        if len(words) > 1:
-            normal = " ".join(words[:-1])
-            highlighted = words[-1]
-            text = f"{normal} {{\\c&H4BB0E8&}}{highlighted}" if normal else f"{{\\c&H4BB0E8&}}{highlighted}"
-        else:
-            text = f"{{\\c&H4BB0E8&}}{segment.text}"
-        lines.append(
-            f"Dialogue: 0,{_format_ass_time(segment.start)},{_format_ass_time(segment.end)},Default,,0,0,0,,{text}"
-        )
-    return "\n".join(header + lines)
+    for beat in groups:
+        for active_index, word in enumerate(beat):
+            text = _beat_text(beat, active_index)
+            lines.append(
+                f"Dialogue: 0,{_format_ass_time(word.start)},{_format_ass_time(word.end)},"
+                f"Default,,0,0,0,,{text}"
+            )
+    return "\n".join(header + lines) + "\n"
 
 
-def _render_srt(segments: list[CaptionSegment]) -> str:
+def render_srt(groups: list[list[WordTiming]]) -> str:
     lines: list[str] = []
-    for index, segment in enumerate(segments, start=1):
+    for index, beat in enumerate(groups, start=1):
         lines.extend(
             [
                 str(index),
-                f"{_format_srt_time(segment.start)} --> {_format_srt_time(segment.end)}",
-                segment.text,
+                f"{_format_srt_time(beat[0].start)} --> {_format_srt_time(beat[-1].end)}",
+                " ".join(w.word for w in beat),
                 "",
             ]
         )
     return "\n".join(lines).strip() + "\n"
 
 
-def _read_word_timings_from_json(path: Path) -> list[WordTiming]:
-    raw = json.loads(path.read_text(encoding="utf-8"))
-    words = raw.get("words") or raw.get("segments") or []
-    return [WordTiming(**word) for word in words]
+def generate_captions(video_dir: Path, transcriber: Transcriber) -> tuple[Path, Path]:
+    """Transcribe the normalized VO into timed captions and write .ass + .srt.
 
-
-def run_whisperx(audio_path: Path, output_dir: Path) -> list[WordTiming]:
-    output_dir.mkdir(parents=True, exist_ok=True)
-    candidate = shutil.which("whisperx")
-    if candidate:
-        command = [
-            candidate,
-            str(audio_path),
-            "--output_format",
-            "json",
-            "--language",
-            "en",
-            "--output_dir",
-            str(output_dir),
-        ]
-    else:
-        command = [
-            sys.executable,
-            "-m",
-            "whisperx",
-            str(audio_path),
-            "--output_format",
-            "json",
-            "--language",
-            "en",
-            "--output_dir",
-            str(output_dir),
-        ]
-    code, _, stderr = run_command(command)
-    if code != 0:
-        raise CaptionGenerationError(
-            f"WhisperX failed: exit {code}. stderr: {stderr}"
-        )
-    json_files = list(output_dir.glob("*.json"))
-    if not json_files:
-        raise CaptionGenerationError("WhisperX did not produce a JSON timing file.")
-    return _read_word_timings_from_json(json_files[0])
-
-
-def dummy_word_timings(text: str) -> list[WordTiming]:
-    tokens = [token for token in text.replace("\n", " ").split() if token]
-    out: list[WordTiming] = []
-    start = 0.0
-    for token in tokens:
-        duration = 0.35
-        out.append(WordTiming(word=token, start=start, end=start + duration))
-        start += duration
-    return out
-
-
-def generate_captions(video_dir: Path, dry_run: bool = False) -> tuple[Path, Path]:
+    The transcriber is injected, so ``--dry-run`` swaps WhisperX for a mock that
+    times the known script — the grouping and ASS/SRT rendering run for real.
+    """
     voice_dir = video_dir / "voice"
     audio_path = next(voice_dir.glob("*_vo_norm.wav"), None)
     if audio_path is None:
@@ -164,13 +132,13 @@ def generate_captions(video_dir: Path, dry_run: bool = False) -> tuple[Path, Pat
     captions_dir.mkdir(parents=True, exist_ok=True)
     ass_path = captions_dir / f"{video_dir.name}.ass"
     srt_path = captions_dir / f"{video_dir.name}.srt"
-    if dry_run:
-        text = (video_dir / "script.md").read_text(encoding="utf-8") if (video_dir / "script.md").exists() else ""
-        word_timings = dummy_word_timings(text or video_dir.name)
-    else:
-        temp_dir = captions_dir / "whisperx"
-        word_timings = run_whisperx(audio_path, temp_dir)
-    segments = _group_word_timings(word_timings)
-    ass_path.write_text(_render_ass(segments), encoding="utf-8")
-    srt_path.write_text(_render_srt(segments), encoding="utf-8")
+
+    log_event(logger, "captions.start", asset_id=video_dir.name, audio=audio_path.name)
+    words = transcriber.transcribe(audio_path, captions_dir / "whisperx")
+    if not words:
+        raise CaptionGenerationError("Transcription produced no word timings.")
+    groups = group_words(words)
+    ass_path.write_text(render_ass(groups), encoding="utf-8")
+    srt_path.write_text(render_srt(groups), encoding="utf-8")
+    log_event(logger, "captions.done", asset_id=video_dir.name, beats=len(groups))
     return ass_path, srt_path

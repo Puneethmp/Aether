@@ -13,8 +13,8 @@ classifiers = [
 ]
 
 dependencies = [
-  "typer[all]>=0.10,<0.11",
-  "pydantic>=2.8,<2.9",
+  "typer>=0.15,<1.0",
+  "pydantic>=2.9,<3",
   "pydantic-settings>=2.6,<2.7",
   "httpx>=0.27,<0.29",
   "google-api-python-client>=2.100,<3.0",
@@ -22,6 +22,9 @@ dependencies = [
   "google-auth-oauthlib>=1.0,<2.0",
   "python-dotenv>=1.0,<2.0",
   "soundfile>=0.12,<0.13",
+  "numpy>=1.26",
+  # The clip gate reuses bench/harness/quality.py, which decodes frames via cv2.
+  "opencv-python-headless>=4.8",
   "PyYAML>=6.0,<7.0",
 ]
 
@@ -30,21 +33,38 @@ test = [
   "pytest>=8.0,<9.0",
   "pytest-mock>=3.0,<4.0",
   "mypy>=1.10,<2.0",
+  "ruff>=0.6",
 ]
 
 [project.scripts]
 lantern = "lantern.cli:app"
 
 [tool.ruff]
-line-length = 88
+line-length = 100
 target-version = "py311"
 
 [tool.mypy]
-python_version = 3.11
+python_version = "3.11"
 strict = true
 files = ["src"]
 mypy_path = ["src"]
 ignore_missing_imports = true
+
+# Untyped third-party libraries: treat as Any so --strict does not flag calls
+# into them. PyYAML ships no stubs; the google client libs and the cv2-backed
+# bench harness are untyped.
+[[tool.mypy.overrides]]
+module = [
+  "yaml",
+  "cv2",
+  "kokoro",
+  "harness.*",
+  "google.*",
+  "googleapiclient.*",
+  "google_auth_oauthlib.*",
+]
+ignore_missing_imports = true
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

@@ -21,7 +21,9 @@ class ShotList(BaseModel):
     items: list[ShotListItem]
 
     @model_validator(mode="before")
-    def normalize(cls, value: Any) -> dict[str, Any]:
+    @classmethod
+    def normalize(cls, value: Any) -> Any:
+        """Accept a bare list (or single item) as the items collection."""
         if isinstance(value, list):
             return {"items": value}
         if isinstance(value, dict) and "items" not in value:
@@ -41,13 +43,6 @@ class WordTiming(BaseModel):
     word: str
     start: float = Field(ge=0.0)
     end: float = Field(ge=0.0)
-
-    @model_validator(mode="before")
-    def normalize_times(cls, values: Any) -> Any:
-        if isinstance(values, dict):
-            if "start" in values and "end" in values:
-                return values
-        return values
 
 
 class AnalyticsRow(BaseModel):
@@ -85,9 +80,3 @@ class ReviewTemplate(BaseModel):
     why: str | None = None
     action: str | None = None
     keep_change_drop: str | None = None
-
-
-class CaptionSegment(BaseModel):
-    start: float
-    end: float
-    text: str

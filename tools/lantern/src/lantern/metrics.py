@@ -1,81 +1,138 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from pathlib import Path
-from typing import Any
-
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from googleapiclient.discovery import build
+from typing import TYPE_CHECKING, Any
 
 from lantern.config import get_settings
+from lantern.logger import get_logger, log_event
 from lantern.models import AnalyticsRow, ReviewTemplate
 from lantern.utils import write_json
+
+if TYPE_CHECKING:
+    from lantern.backends import AnalyticsApi
+
+logger = get_logger("metrics")
+
+# Analytics finalize ~48–72h after publish (runbook Phase 7); flag younger videos.
+SETTLE_DAYS = 3
+
+# Runbook Phase 7 thresholds (AVP %): Shorts ≥65 good / <50 fail;
+# Long-form ≥40 good / <30 fail.
+SHORT_GOOD, SHORT_FAIL = 65.0, 50.0
+LONGFORM_GOOD, LONGFORM_FAIL = 40.0, 30.0
 
 
 class MetricsError(RuntimeError):
     pass
 
 
-def _build_credentials() -> Credentials:
-    settings = get_settings()
-    if not all([settings.youtube_client_id, settings.youtube_client_secret, settings.youtube_refresh_token]):
-        raise MetricsError("YouTube OAuth configuration missing from .env.")
-    creds = Credentials(
-        token=None,
-        refresh_token=settings.youtube_refresh_token,
-        client_id=settings.youtube_client_id,
-        client_secret=settings.youtube_client_secret,
-        token_uri=settings.youtube_token_uri,
-        scopes=["https://www.googleapis.com/auth/yt-analytics.readonly"],
-    )
-    creds.refresh(Request())
-    return creds
+def _as_int(value: Any) -> int | None:
+    return int(value) if value is not None else None
+
+
+def _as_float(value: Any) -> float | None:
+    return float(value) if value is not None else None
+
+
+def _row_fields(response: dict[str, Any]) -> dict[str, Any]:
+    headers = response.get("columnHeaders", [])
+    rows = response.get("rows", [])
+    if not rows:
+        return {}
+    return {header["name"]: value for header, value in zip(headers, rows[0])}
 
 
 def _parse_response(response: dict[str, Any]) -> AnalyticsRow:
-    column_names = response.get("columnHeaders", [])
-    rows = response.get("rows", [])
-    if not rows:
+    fields = _row_fields(response)
+    if not fields:
         return AnalyticsRow()
-    values = rows[0]
-    fields = {header["name"]: value for header, value in zip(column_names, values)}
     return AnalyticsRow(
-        views=int(fields.get("views", 0)) if fields.get("views") is not None else None,
-        engagedViews=int(fields.get("engagedViews", 0)) if fields.get("engagedViews") is not None else None,
-        averageViewPercentage=float(fields.get("averageViewPercentage")) if fields.get("averageViewPercentage") is not None else None,
-        averageViewDuration=float(fields.get("averageViewDuration")) if fields.get("averageViewDuration") is not None else None,
-        audienceWatchRatio=float(fields.get("audienceWatchRatio")) if fields.get("audienceWatchRatio") is not None else None,
-        relativeRetentionPerformance=float(fields.get("relativeRetentionPerformance")) if fields.get("relativeRetentionPerformance") is not None else None,
-        subscribersGained=int(fields.get("subscribersGained", 0)) if fields.get("subscribersGained") is not None else None,
-        shares=int(fields.get("shares", 0)) if fields.get("shares") is not None else None,
+        views=_as_int(fields.get("views")),
+        engagedViews=_as_int(fields.get("engagedViews")),
+        averageViewPercentage=_as_float(fields.get("averageViewPercentage")),
+        averageViewDuration=_as_float(fields.get("averageViewDuration")),
+        audienceWatchRatio=_as_float(fields.get("audienceWatchRatio")),
+        relativeRetentionPerformance=_as_float(fields.get("relativeRetentionPerformance")),
+        subscribersGained=_as_int(fields.get("subscribersGained")),
+        shares=_as_int(fields.get("shares")),
     )
 
 
-def _format_review_markdown(video_id: str, row: AnalyticsRow, warning: str | None = None) -> str:
+def _parse_retention(response: dict[str, Any]) -> tuple[float | None, float | None]:
+    """Read the per-moment retention report (dimensions=elapsedVideoTimeRatio).
+
+    Returns ``(hook_ratio, relative_retention)`` where the hook proxy is the
+    first bucket's ``audienceWatchRatio`` and relative retention is the mean of
+    ``relativeRetentionPerformance`` across buckets.
+    """
+    headers = [h["name"] for h in response.get("columnHeaders", [])]
+    rows = response.get("rows", [])
+    if not rows:
+        return None, None
+    awr = headers.index("audienceWatchRatio") if "audienceWatchRatio" in headers else None
+    rrp = (
+        headers.index("relativeRetentionPerformance")
+        if "relativeRetentionPerformance" in headers
+        else None
+    )
+    hook = float(rows[0][awr]) if awr is not None and rows[0][awr] is not None else None
+    rels = [float(r[rrp]) for r in rows if rrp is not None and r[rrp] is not None]
+    rel = sum(rels) / len(rels) if rels else None
+    return hook, rel
+
+
+def classify(avp: float | None, *, is_short: bool) -> tuple[str, str]:
+    """Map AVP to a (verdict, keep/change/drop) pair per the runbook thresholds."""
+    if avp is None:
+        return "insufficient", "CHANGE"
+    good, fail = (SHORT_GOOD, SHORT_FAIL) if is_short else (LONGFORM_GOOD, LONGFORM_FAIL)
+    if avp >= good:
+        return "good", "KEEP"
+    if avp < fail:
+        return "fail", "DROP"
+    return "watch", "CHANGE"
+
+
+def _format_review_markdown(
+    video_id: str,
+    row: AnalyticsRow,
+    *,
+    is_short: bool,
+    published: date | None,
+    warning: str | None,
+) -> str:
+    verdict, kcd = classify(row.averageViewPercentage, is_short=is_short)
+    first_3s = row.audienceWatchRatio * 100 if row.audienceWatchRatio is not None else None
     review = ReviewTemplate(
         video_id=video_id,
-        published_date=date.today().isoformat(),
+        published_date=published.isoformat() if published else "unknown",
         review_date=date.today().isoformat(),
+        length="short" if is_short else "long-form",
         views=row.views,
         engaged_views=row.engagedViews,
         avp=row.averageViewPercentage,
         avd=row.averageViewDuration,
-        first_3s=row.audienceWatchRatio,
+        first_3s=first_3s,
         rel_retention=row.relativeRetentionPerformance,
         subs_gained=row.subscribersGained,
         shares=row.shares,
-        verdict="good" if row.averageViewPercentage and row.averageViewPercentage >= 40 else "fail",
+        verdict=verdict,
         why="Analytics summary generated by lantern metrics.",
-        action="Review hook and title for the next video.",
-        keep_change_drop="KEEP" if row.averageViewPercentage and row.averageViewPercentage >= 40 else "CHANGE",
+        action="Review hook and title for the next similar video.",
+        keep_change_drop=kcd,
     )
     warning_line = f"warning: {warning}\n" if warning else ""
     return (
-        f"VIDEO: {review.video_id}           PUBLISHED: {review.published_date}   REVIEWED: {review.review_date}\n"
-        "pillar / tradition / theme / length / hook-template:\n"
-        f"views: {review.views or '___'}  engagedViews: {review.engaged_views or '___'}  AVP: {review.avp or '___'}%  AVD: {review.avd or '___'}  first-3s: {review.first_3s or '___'}%\n"
-        f"relRetention: {review.rel_retention or '___'}  subsGained: {review.subs_gained or '___'}  shares: {review.shares or '___'}  (Studio) viewed-vs-swiped: {review.studio_viewed_vs_swiped or '___'}\n"
+        f"VIDEO: {review.video_id}           PUBLISHED: {review.published_date}"
+        f"   REVIEWED: {review.review_date}\n"
+        f"pillar / tradition / theme / length={review.length} / hook-template:\n"
+        f"views: {review.views or '___'}  engagedViews: {review.engaged_views or '___'}  "
+        f"AVP: {review.avp or '___'}%  AVD: {review.avd or '___'}  "
+        f"first-3s: {review.first_3s or '___'}%\n"
+        f"relRetention: {review.rel_retention or '___'}  subsGained: {review.subs_gained or '___'}  "
+        f"shares: {review.shares or '___'}  (Studio) viewed-vs-swiped: "
+        f"{review.studio_viewed_vs_swiped or '___'}\n"
         f"VERDICT: {review.verdict}\n"
         f"WHY (curve read): {review.why}\n"
         f"ACTION for next similar video: {review.action}\n"
@@ -84,67 +141,38 @@ def _format_review_markdown(video_id: str, row: AnalyticsRow, warning: str | Non
     )
 
 
-def fetch_metrics(video_id: str) -> AnalyticsRow:
-    creds = _build_credentials()
-    service = build("youtubeAnalytics", "v2", credentials=creds, cache_discovery=False)
-    filters = f"video=={video_id}"
-    if video_id.upper().startswith("S"):
-        filters += ";creatorContentType==shorts"
-    response = (
-        service.reports()
-        .query(
-            ids="channel==MINE",
-            startDate="2024-01-01",
-            endDate=date.today().isoformat(),
-            metrics=','.join(
-                [
-                    "views",
-                    "engagedViews",
-                    "averageViewPercentage",
-                    "averageViewDuration",
-                    "audienceWatchRatio",
-                    "relativeRetentionPerformance",
-                    "subscribersGained",
-                    "shares",
-                ]
-            ),
-            filters=filters,
-            dimensions="video",
-        )
-        .execute()
-    )
-    return _parse_response(response)
-
-
-def metrics_for_video(video_id: str, dry_run: bool = False) -> tuple[Path, Path]:
-    video_dir = Path("content") / "production" / video_id
+def metrics_for_video(video_id: str, analytics: AnalyticsApi) -> tuple[Path, Path]:
+    settings = get_settings()
+    video_dir = settings.production_root / video_id
     review_dir = video_dir / "review"
     review_dir.mkdir(parents=True, exist_ok=True)
     metrics_path = video_dir / "metrics.json"
     review_path = review_dir / f"{video_id}_review.md"
-    if dry_run:
-        row = AnalyticsRow(
-            views=1234,
-            engagedViews=789,
-            averageViewPercentage=58.2,
-            averageViewDuration=103.7,
-            audienceWatchRatio=72.1,
-            relativeRetentionPerformance=1.12,
-            subscribersGained=7,
-            shares=4,
-        )
+    is_short = video_id.upper().startswith("S")
+
+    log_event(logger, "metrics.start", asset_id=video_id, is_short=is_short)
+    row = _parse_response(analytics.aggregate(video_id, is_short=is_short))
+    hook, rel = _parse_retention(analytics.retention(video_id, is_short=is_short))
+    row.audienceWatchRatio = hook
+    row.relativeRetentionPerformance = rel
+
+    published = analytics.publish_date(video_id)
+    warning = None
+    if published is None or (date.today() - published).days < SETTLE_DAYS:
         warning = "Video younger than 72h; metrics are provisional."
-    else:
-        row = fetch_metrics(video_id)
-        exports_dir = video_dir / "exports"
-        published = None
-        for file in exports_dir.glob("*.mp4"):
-            time = datetime.fromtimestamp(file.stat().st_mtime).date()
-            if published is None or time < published:
-                published = time
-        warning = None
-        if published is None or (date.today() - published).days < 3:
-            warning = "Video younger than 72h; metrics are provisional."
+    row.warning = warning
+
     write_json(metrics_path, row.model_dump())
-    review_path.write_text(_format_review_markdown(video_id, row, warning=warning), encoding="utf-8")
+    review_path.write_text(
+        _format_review_markdown(
+            video_id, row, is_short=is_short, published=published, warning=warning
+        ),
+        encoding="utf-8",
+    )
+    log_event(
+        logger,
+        "metrics.done",
+        asset_id=video_id,
+        verdict=classify(row.averageViewPercentage, is_short=is_short)[0],
+    )
     return metrics_path, review_path
