@@ -8,6 +8,7 @@ from lantern.backends import Backends
 from lantern.captions import generate_captions
 from lantern.gate import gate_video as gate_impl
 from lantern.metrics import metrics_for_video as metrics_impl
+from lantern.utils import require_binaries
 from lantern.voice import generate_voice
 
 
@@ -44,6 +45,8 @@ def new_video(type: str, slug: str) -> Path:
 
 
 def voice_for_video(video_dir: Path, dry_run: bool = False) -> tuple[Path, Path]:
+    if not dry_run:
+        require_binaries(["ffmpeg"])
     backends = _backends(dry_run)
     return generate_voice(video_dir, backends.media, backends.synthesizer)
 
@@ -52,6 +55,8 @@ def captions_for_video(video_dir: Path, dry_run: bool = False) -> tuple[Path, Pa
     backends = _backends(dry_run)
     if dry_run:
         fixtures.seed_captions_inputs(video_dir)
+    else:
+        require_binaries(["whisperx"])
     return generate_captions(video_dir, backends.transcriber)
 
 
@@ -62,6 +67,8 @@ def gate_video(video_dir: Path, dry_run: bool = False) -> Path:
 
 
 def assemble_video(video_dir: Path, dry_run: bool = False) -> tuple[Path, Path]:
+    if not dry_run:
+        require_binaries(["ffmpeg", "ffprobe"])
     backends = _backends(dry_run)
     if dry_run:
         fixtures.seed_assemble_fixtures(video_dir)
