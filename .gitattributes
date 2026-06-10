@@ -1,0 +1,49 @@
+# Normalize all text files to LF in the repo; check out with LF on every platform.
+# This kills the CRLF churn caused by core.autocrlf=true on Windows.
+* text=auto eol=lf
+
+# Shell scripts must always be LF (they break with CRLF).
+*.sh text eol=lf
+
+# Windows-only scripts keep CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# --- Binary media / fonts / models: never touch line endings, never diff as text ---
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.webp  binary
+*.svg   text
+
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.otf   binary
+*.eot   binary
+
+*.mp4   binary
+*.mov   binary
+*.webm  binary
+*.mkv   binary
+
+*.mp3   binary
+*.wav   binary
+*.flac  binary
+*.m4a   binary
+*.aac   binary
+*.ogg   binary
+
+*.zip   binary
+*.gz    binary
+*.pdf   binary
+
+# ML model artifacts (LoRAs, checkpoints) — also git-lfs candidates.
+*.onnx        binary
+*.bin         binary
+*.safetensors binary
+*.pt          binary
+*.pth         binary
+*.ckpt        binary
