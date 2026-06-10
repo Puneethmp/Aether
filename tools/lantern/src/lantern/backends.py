@@ -41,6 +41,18 @@ _SCALE_PAD = (
 )
 
 
+def _escape_subtitles_path(path: Path) -> str:
+    """Make a path safe inside ffmpeg's ``subtitles=`` filter argument.
+
+    The filter parses ``:`` as an option separator, so a Windows drive colon
+    (``C:/...``) breaks it. Use forward slashes, escape the colon, and single-
+    quote the value. No-op on POSIX paths (no colon), so it stays portable to the
+    Linux production host.
+    """
+    posix = path.as_posix().replace(":", r"\:")
+    return f"'{posix}'"
+
+
 class MediaError(RuntimeError):
     pass
 
@@ -97,9 +109,13 @@ class AnalyticsApi(Protocol):
 class ElevenLabsSynthesizer:
     """ElevenLabs hero voice, Kokoro ``af_heart`` as a draft-only fallback.
 
-    Requests raw 44.1 kHz PCM and wraps it as a real WAV — the previous code
-    wrote MP3 bytes into a ``.wav`` (P2 bug). Speaker Boost on, model + voice
-    settings per PRODUCTION_RUNBOOK Phase 2.
+    Always lands a *real WAV* at ``out_path`` regardless of which container the
+    account's tier allows. ``pcm_*`` responses are wrapped directly; compressed
+    responses (``mp3_*`` — the all-tier default, since ``pcm_44100`` is Pro-only
+    and 403s on free/Starter) are written with their true extension and then
+    transcoded to WAV via ffmpeg, so the downstream LUFS/acceptance step never
+    sees MP3 bytes inside a ``.wav`` (the original P2 bug). Speaker Boost on,
+    model + voice settings per PRODUCTION_RUNBOOK Phase 2.
     """
 
     def synthesize(self, text: str, out_path: Path) -> None:
@@ -115,6 +131,7 @@ class ElevenLabsSynthesizer:
         voice_id = settings.elevenlabs_voice_id
         if not api_key or not voice_id:
             raise VoiceGenerationError("ElevenLabs API key or voice ID is missing.")
+        output_format = settings.elevenlabs_output_format
         payload = {
             "text": text,
             "model_id": settings.elevenlabs_model,
@@ -128,7 +145,7 @@ class ElevenLabsSynthesizer:
         url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
         response = httpx.post(
             url,
-            params={"output_format": "pcm_44100"},
+            params={"output_format": output_format},
             json=payload,
             headers={"xi-api-key": api_key, "Content-Type": "application/json"},
             timeout=120,
@@ -137,9 +154,38 @@ class ElevenLabsSynthesizer:
             raise VoiceGenerationError(
                 f"ElevenLabs request failed: {response.status_code} {response.text}"
             )
-        pcm = np.frombuffer(response.content, dtype="<i2")
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        sf.write(str(out_path), pcm, 44100, subtype="PCM_16", format="WAV")
+        self._write_wav(response.content, output_format, out_path)
+
+    @staticmethod
+    def _write_wav(audio: bytes, output_format: str, out_path: Path) -> None:
+        """Land ``audio`` as a genuine WAV at ``out_path`` based on its container.
+
+        ``pcm_<rate>`` is raw little-endian int16 → wrapped with soundfile. Any
+        other (compressed) format is decoded by ffmpeg from a temp file carrying
+        the real extension, which also future-proofs the LUFS step against silent
+        container/extension mismatches.
+        """
+        if output_format.startswith("pcm_"):
+            try:
+                rate = int(output_format.split("_")[1])
+            except (IndexError, ValueError) as exc:
+                raise VoiceGenerationError(f"Bad pcm output_format: {output_format!r}.") from exc
+            pcm = np.frombuffer(audio, dtype="<i2")
+            sf.write(str(out_path), pcm, rate, subtype="PCM_16", format="WAV")
+            return
+        ext = output_format.split("_", 1)[0] or "mp3"  # mp3_44100_128 -> mp3
+        tmp = out_path.with_suffix(f".{ext}")
+        tmp.write_bytes(audio)
+        code, _, stderr = run_command(
+            ["ffmpeg", "-hide_banner", "-nostats", "-y", "-i", str(tmp),
+             "-ar", "44100", "-ac", "1", str(out_path)]
+        )
+        tmp.unlink(missing_ok=True)
+        if code != 0 or not out_path.exists():
+            raise VoiceGenerationError(
+                f"Failed to transcode ElevenLabs {ext} audio to WAV. {stderr}"
+            )
 
     def _kokoro(self, text: str, out_path: Path) -> None:
         try:
@@ -286,10 +332,13 @@ class FFmpegMediaTool:
     ) -> None:
         out_path.parent.mkdir(parents=True, exist_ok=True)
         # Music ducked to ~−15 dB under the VO spine (runbook: −12..−18 dB band).
+        # loudnorm must live INSIDE the complex graph: ffmpeg rejects a simple
+        # -af filter on a stream already produced by -filter_complex ([aout]).
         filter_complex = (
             "[2:a]volume=0.17[a_music];"
             "[1:a]volume=1.0[a_voice];"
-            "[a_voice][a_music]amix=inputs=2:duration=longest:dropout_transition=0[aout]"
+            "[a_voice][a_music]amix=inputs=2:duration=longest:dropout_transition=0,"
+            f"loudnorm=I={target_i}:TP=-1:LRA=7[aout]"
         )
         code, _, stderr = run_command(
             [
@@ -310,9 +359,7 @@ class FFmpegMediaTool:
                 "-map",
                 "[aout]",
                 "-vf",
-                f"subtitles={captions.as_posix()}",
-                "-af",
-                f"loudnorm=I={target_i}:TP=-1:LRA=7",
+                f"subtitles={_escape_subtitles_path(captions)}",
                 "-c:v",
                 "libx264",
                 "-profile:v",

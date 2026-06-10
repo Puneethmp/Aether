@@ -22,6 +22,10 @@ class LanternSettings(BaseSettings):
     elevenlabs_api_key: str | None = None
     elevenlabs_voice_id: str | None = None
     elevenlabs_model: str = Field(default="eleven_multilingual_v2")
+    # Output container requested from ElevenLabs. Default to MP3, which every tier
+    # allows; `pcm_44100` is Pro-tier-only (free/Starter accounts 403 on it). The
+    # synthesizer transcodes whatever it gets to a real WAV, so either is safe.
+    elevenlabs_output_format: str = Field(default="mp3_44100_128")
 
     # Root under which `content/production/<VIDEO_ID>/` lives. Accepts the legacy
     # LANTERN_AUDIO_PATH env name so existing .env files keep working.
