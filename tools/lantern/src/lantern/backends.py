@@ -223,7 +223,25 @@ class FFmpegMediaTool:
         return parse_loudnorm_json(stderr)
 
     def normalize_audio(self, src: Path, dst: Path, target_i: int = -14) -> None:
+        # Quiet narration can't reach the target under a -1 dBTP ceiling with one
+        # loudnorm pass: real ElevenLabs voice arrives ~-22..-24 LUFS, and
+        # single-pass loudnorm lands ~1-2 LU short (a real take measured -15.22).
+        # Normalize in two measured stages — gain-to-target + true-peak limiter,
+        # then a corrective trim + limiter. Stage 1's limiter shaves a little
+        # loudness; stage 2 measures that and trims it back, converging to
+        # target ±0.5 while holding true peak under -1 dBTP. Works for loud
+        # sources too (stage 1's gain is just negative; the limiter no-ops).
         dst.parent.mkdir(parents=True, exist_ok=True)
+        stage1 = dst.with_name(f"{dst.stem}_n1.wav")
+        self._gain_and_limit(src, stage1, target_i - self.measure_loudness(src).input_i)
+        self._gain_and_limit(stage1, dst, target_i - self.measure_loudness(stage1).input_i)
+        stage1.unlink(missing_ok=True)
+        if not dst.exists():
+            raise MediaError("Audio normalization failed via ffmpeg.")
+
+    def _gain_and_limit(self, src: Path, dst: Path, gain_db: float) -> None:
+        # asc=1 smooths the limiter so true peak settles well under -1 dBTP;
+        # level=disabled stops alimiter's auto-makeup from fighting our gain.
         code, _, stderr = run_command(
             [
                 "ffmpeg",
@@ -233,7 +251,7 @@ class FFmpegMediaTool:
                 "-i",
                 str(src),
                 "-af",
-                f"loudnorm=I={target_i}:TP=-1:LRA=7",
+                f"volume={gain_db:.3f}dB,alimiter=limit=0.891:asc=1:level=disabled",
                 "-ar",
                 "44100",
                 "-ac",
