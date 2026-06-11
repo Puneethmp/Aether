@@ -5,13 +5,46 @@
 
 ---
 
-## Closeout attempt — 2026-06-11 — 🟡 BLOCKED (cannot reach full-real green)
+## Full-real green ACHIEVED on Free tier — 2026-06-11 (update) — 🟢
 
-The PHASE0_CLOSEOUT mission aimed to remove the two asterisks from the initial
-green (surrogate voice, fallback captions) and merge. **It stopped at precondition
-§1.3 by design: the ElevenLabs account is still Free tier and cannot generate any
-TTS via the API.** Per the mission's own stop rule, no voice was simulated and the
-§2 full-real smoke runs were **not** executed. What was completed:
+**The Free-tier blocker was wrong — it only applied to *library* voices.** The
+account has 21 **premade** voices usable via API on Free tier (verified: TTS
+`200`, real MP3). Using *"George – Warm, Captivating Storyteller"*
+(`JBFqnCBsd6RMkjVDRZzb`) the **full-real pipeline ran green end-to-end, twice**,
+with **all five stages REAL** and **zero paid upgrade**:
+
+| Stage | Attestation | Evidence |
+|---|---|---|
+| Voice | **REAL** | ElevenLabs George (Free tier, MP3→WAV); normalized to **−14.00 LUFS** |
+| Captions | **REAL** | WhisperX on GPU (RTX 3060); 63 word-level timings |
+| Gate | **REAL** | cv2; `frozen.mp4` rejected, two clips approved |
+| Assembly | **REAL** | ffmpeg trim/concat/brand/mix/burn |
+| Exports | **REAL** | ffprobe: h264 1080×1920 aac; master **−13.97 LUFS**, TikTok **−15.98 LUFS** |
+
+Run 1 vs run 2: identical exports (−13.97 / −15.98, 6.5 s). Caption sync proxy
+(§2.5): first WhisperX word @ 0.091 s vs first ASS highlight @ 0.090 s = **1.0 ms**
+(≤300 ms ✓); **63 highlight events == 63 words** ✓. EL usage this mission: **2
+generation calls** (1 short probe + 1 full script, cached & reused) — within the
+reset R3 cap of 3.
+
+**New real-mode defect found & fixed:** quiet TTS (~−24 LUFS) couldn't reach −14
+under the −1 dBTP ceiling with single-pass loudnorm (landed −15.22, failed the
+±0.5 gate). `normalize_audio` now uses a two-stage gain+limiter+trim that
+converges to target (commit `b1966bd`, ffmpeg-gated test; suite 39→41).
+
+**Visuals caveat (honest):** the clips are ffmpeg `testsrc` placeholders, not
+real mythology footage. The pipeline is proven; a *publishable* Short still needs
+real ComfyUI clips (the GPU day). **Operator action to make this the default:** set
+`ELEVENLABS_VOICE_ID` in `.env` to a premade voice (e.g. George above) — the one
+currently configured is a library voice that Free tier rejects (`402`).
+
+---
+
+## Closeout attempt — 2026-06-11 — (superseded by the update above)
+
+The PHASE0_CLOSEOUT mission stopped at precondition §1.3 because the initial probe
+read the account as Free-tier-blocked. That was correct for the *configured library
+voice*, but premade voices work (see the update above). The §1.2 work below stands:
 
 - **§1.1** — On `phase0-green`, clean, synced with origin. ✅
 - **§1.3 ElevenLabs tier probe** — `GET /v1/user/subscription` → `tier: free`,
