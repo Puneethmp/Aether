@@ -16,5 +16,14 @@ if ! command -v ffmpeg >/dev/null 2>&1; then
   fi
 fi
 
-PYTHON="${PYTHON:-$REPO_ROOT/.venv-phase0/Scripts/python.exe}"
+# Prefer the ASR venv (Python 3.13: lantern + torch + WhisperX) so the real
+# captions stage works; fall back to the Phase-0 venv (3.14, no WhisperX) which
+# is fine for assembly-only / surrogate runs. Override with PYTHON=...
+if [ -n "${PYTHON:-}" ]; then
+  :
+elif [ -x "$REPO_ROOT/.venv-asr/Scripts/python.exe" ]; then
+  PYTHON="$REPO_ROOT/.venv-asr/Scripts/python.exe"
+else
+  PYTHON="$REPO_ROOT/.venv-phase0/Scripts/python.exe"
+fi
 exec "$PYTHON" "$REPO_ROOT/scripts/smoke_real.py" "$@"

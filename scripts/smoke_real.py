@@ -42,12 +42,19 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 LANTERN_SRC = REPO_ROOT / "tools" / "lantern" / "src"
 BENCH = REPO_ROOT / "bench"
 
-# ~18 s of speech — the shortest viable script that still exercises grouping,
-# multi-beat captions, and a real normalize pass (mission R3: keep TTS short).
-SMOKE_SCRIPT = (
+# One reusable ~25 s test script (neutral; no real people/brands), kept in a
+# committed file so every run uses the exact same text (and the voice cache key
+# stays stable). Falls back to an inline copy if the file is missing.
+_SCRIPT_FILE = REPO_ROOT / "scripts" / "smoke_script.txt"
+_INLINE_SCRIPT = (
     "Come closer. The lamp is lit, and the old story begins. "
     "Long ago, before the rivers had names, a single flame "
     "kept the dark at bay. Listen now, and remember."
+)
+SMOKE_SCRIPT = (
+    _SCRIPT_FILE.read_text(encoding="utf-8").strip()
+    if _SCRIPT_FILE.exists()
+    else _INLINE_SCRIPT
 )
 
 VIDEO_ID = "S90_smoke"
@@ -224,8 +231,15 @@ def main() -> int:
     stage("voice", voice, timings)
 
     # ---- 3. captions (WhisperX or documented fallback) ---------------------
+    def _whisperx_available() -> bool:
+        # A venv's Scripts dir isn't on PATH unless activated, so shutil.which can
+        # miss it; the transcriber invokes `sys.executable -m whisperx`, so the
+        # real signal is whether THIS interpreter can import whisperx.
+        import importlib.util
+        return shutil.which("whisperx") is not None or importlib.util.find_spec("whisperx") is not None
+
     def captions():
-        if shutil.which("whisperx"):
+        if _whisperx_available():
             summary["captions_backend"] = "whisperx-real"
             generate_captions(video_dir, WhisperXTranscriber())
         else:
