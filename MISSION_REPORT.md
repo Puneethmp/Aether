@@ -1,8 +1,49 @@
 # Mission Report — Aether Phase 0 → Green
 
-**Date:** 2026-06-10 · **Branch:** `phase0-green` (based on `phase-0` @ `c212a5e`) · **Operator:** Puneeth
+**Date:** 2026-06-10 (initial) · 2026-06-11 (closeout attempt) · **Branch:**
+`phase0-green` (based on `phase-0` @ `c212a5e`) · **Operator:** Puneeth
 
-## Executive summary — 🟢 GREEN (one external blocker)
+---
+
+## Closeout attempt — 2026-06-11 — 🟡 BLOCKED (cannot reach full-real green)
+
+The PHASE0_CLOSEOUT mission aimed to remove the two asterisks from the initial
+green (surrogate voice, fallback captions) and merge. **It stopped at precondition
+§1.3 by design: the ElevenLabs account is still Free tier and cannot generate any
+TTS via the API.** Per the mission's own stop rule, no voice was simulated and the
+§2 full-real smoke runs were **not** executed. What was completed:
+
+- **§1.1** — On `phase0-green`, clean, synced with origin. ✅
+- **§1.3 ElevenLabs tier probe** — `GET /v1/user/subscription` → `tier: free`,
+  `character_limit: 10000`. **STOP trigger.** (Free-tier API also blocks library
+  voices `402` and `pcm_44100` `403`, confirmed in the initial mission.)
+- **§1.2 WhisperX environment — DONE (the one substantive deliverable possible
+  under the stop).** Python 3.14 cannot run WhisperX (every release requires
+  `<3.14`; pins `ctranslate2` to a no-cp314-wheel version). Built a dedicated
+  **Python 3.13 venv `.venv-asr`** and installed the full ASR stack. **GPU is
+  active:** `torch.cuda.is_available() == True`, `torch 2.8.0+cu128`, CUDA 12.8,
+  **RTX 3060 Laptop GPU**. `import whisperx` + `python -m whisperx` (CLI, JSON
+  output) both work. Gotcha resolved & documented: pyannote-audio pulls a CPU
+  torch from PyPI that disables CUDA, so the CUDA trio is force-reinstalled from
+  the cu128 index after WhisperX. Pinned in `tools/lantern/requirements-asr.txt`.
+  `.venv-asr` also has lantern installed (suite **39 passed** under 3.13), making
+  it a complete real-run environment.
+- **§2.1 zero-cost prep** — Locked the one reusable ~25 s neutral test script in
+  `scripts/smoke_script.txt` (harness reads it; stable voice-cache key). Updated
+  `smoke_real.sh` to prefer `.venv-asr`, and hardened the harness's WhisperX
+  detection (importlib, not just PATH) so the next run uses **real** WhisperX
+  rather than silently falling back.
+- **Docker** — daemon not running; FSM-through-Postgres check not attempted (per
+  mission, not started by me).
+
+**To finish closeout (human action required):** upgrade ElevenLabs to Starter+,
+then re-run this mission from §2. The voice code is already tier-robust and the
+WhisperX/GPU environment is ready, so the full-real smoke should run end to end
+with one paid call. See updated Blocker #1.
+
+---
+
+## Executive summary (initial mission, 2026-06-10) — 🟢 GREEN (one external blocker)
 
 The Phase 0 critical path is **proven on real media**. lantern's real (non-mock)
 pipeline — ffmpeg LUFS normalize, cv2 quality gate, ffmpeg trim/concat/branding/
@@ -148,15 +189,21 @@ f53e8e3 fix(lantern): real-mode voice + render fixes surfaced by smoke test
 
 ## Blockers requiring the human
 
-1. **ElevenLabs Free tier cannot generate TTS via API.** Library voices `402`
-   ("paid_plan_required"); `pcm_44100` `403` (Pro-only). **Action:** upgrade to a
-   paid tier (Starter+). The code is now tier-robust (defaults to MP3, transcodes
-   to WAV), so once upgraded, `scripts/smoke_real.py` (default `--voice auto`) will
-   use the real voice with no further changes. Set `ELEVENLABS_OUTPUT_FORMAT=pcm_44100`
+1. **ElevenLabs still Free tier — cannot generate TTS via API. → Awaiting
+   ElevenLabs Starter upgrade by Puneeth.** (Re-confirmed 2026-06-11:
+   `/v1/user/subscription` → `tier: free`.) Library voices `402`
+   ("paid_plan_required"); `pcm_44100` `403` (Pro-only). **This is the sole
+   blocker to full-real Phase 0 closeout.** **Action:** upgrade to Starter+, then
+   re-run the closeout from §2. The code is already tier-robust (defaults to MP3,
+   transcodes to WAV), so `scripts/smoke_real.py` (default `--voice auto`) will use
+   the real voice with no code change. Set `ELEVENLABS_OUTPUT_FORMAT=pcm_44100`
    only if on Pro+.
-2. **WhisperX not installed.** Real word-level captions need it.
-   **Install:** `pip install whisperx` (pulls torch/CUDA; GPU present). Until then
-   the smoke harness uses a labeled duration-based fallback.
+2. **WhisperX — RESOLVED (2026-06-11).** Installed and **GPU-active** in a
+   dedicated Python 3.13 venv `.venv-asr` (`torch 2.8.0+cu128`, CUDA 12.8, RTX
+   3060; `import whisperx` + CLI OK). Pinned in `tools/lantern/requirements-asr.txt`
+   (note the install-order gotcha documented there). Python 3.14 cannot run it.
+   The smoke harness now auto-detects and prefers real WhisperX; no longer a
+   blocker.
 3. **Docker not running** → the optional orchestrator-FSM-through-Postgres check
    was not run. **Action:** start Docker Desktop, then `docker compose -f
    infra/docker/compose.dev.yml up`. Not on the first-run critical path.
